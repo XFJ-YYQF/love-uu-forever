@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>渠道管理</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--c:#39c5bb;--bg:#fff;--fg:#222;--bd:#ccc;--mut:#777;--card:#f7f7f7;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#161616;--fg:#eee;--bd:#444;--mut:#999;--card:#1f1f1f}}
+*{box-sizing:border-box}
+body{margin:0;padding:16px;font-family:system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:1000px;margin:auto}
+h1{font-size:1.3rem;margin:0}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
+button,input{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:6px 10px}
+button{cursor:pointer}
+button:hover{border-color:var(--c);color:var(--c)}
+button.pri{background:var(--c);border-color:var(--c);color:#fff}
+button.danger:hover{border-color:#e55;color:#e55}
+input:focus{outline:2px solid var(--c);outline-offset:-1px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:14px;margin-bottom:16px}
+.sum{display:flex;gap:24px;flex-wrap:wrap}
+.sum div{font-size:.85rem;color:var(--mut)}
+.sum b{display:block;font-size:1.6rem;color:var(--c)}
+form{display:flex;gap:8px;flex-wrap:wrap}
+form input{flex:1 1 140px;min-width:0}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:.9rem}
+th,td{padding:8px 10px;border-bottom:1px solid var(--bd);text-align:left;white-space:nowrap}
+th{color:var(--mut);font-weight:500}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+td.act{display:flex;gap:6px}
+td.act button{padding:3px 8px;font-size:.8rem}
+.bar{display:inline-block;height:6px;background:var(--c);border-radius:3px;vertical-align:middle;margin-right:6px}
+.empty{text-align:center;color:var(--mut);padding:24px}
+#login{max-width:320px;margin:20vh auto;text-align:center}
+#login input{width:100%;margin:12px 0}
+#err{color:#e55;min-height:1.2em;font-size:.85rem}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+
+<div id="login" class="card" hidden>
+  <h1>渠道管理</h1>
+  <form id="lf" style="display:block">
+    <input id="k" type="password" placeholder="管理密钥" autocomplete="current-password" required>
+    <button class="pri" style="width:100%">登录</button>
+  </form>
+  <p id="err"></p>
+</div>
+
+<main id="app" hidden>
+  <header>
+    <h1>渠道管理</h1>
+    <div><button id="rf">刷新</button> <button id="lo">退出</button></div>
+  </header>
+
+  <div class="card sum">
+    <div>总访问量<b id="t-total">0</b></div>
+    <div>渠道数<b id="t-count">0</b></div>
+    <div>最近访问<b id="t-last" style="font-size:1rem;margin-top:8px">-</b></div>
+  </div>
+
+  <div class="card">
+    <form id="af">
+      <input id="f-id" placeholder="路径(如 a)" pattern="[A-Za-z0-9_\-]{1,32}" required>
+      <input id="f-name" placeholder="渠道名称">
+      <input id="f-target" placeholder="目标,默认 /" value="/">
+      <button class="pri" id="f-btn">添加 / 更新</button>
+    </form>
+  </div>
+
+  <div class="card tw">
+    <table>
+      <thead><tr><th>渠道<th>路径<th>目标<th class="n">访问量<th>占比<th>首次访问<th>最近访问<th>地区<th>操作</thead>
+      <tbody id="tb"></tbody>
+    </table>
+  </div>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+let key = sessionStorage.getItem("k") || "";
+let rows = [];
+
+const fmt = (t) => t ? new Date(t).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) : "-";
+
+async function api(path, opt = {}) {
+  const r = await fetch("/api/" + path, {
+    ...opt,
+    headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+  });
+  if (r.status === 401) { logout(true); throw new Error("密钥错误"); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || r.status);
+  return d;
+}
+
+function logout(bad) {
+  key = ""; sessionStorage.removeItem("k");
+  $("#app").hidden = true; $("#login").hidden = false;
+  $("#err").textContent = bad ? "密钥错误" : "";
+}
+
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text != null) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+
+function render() {
+  const total = rows.reduce((s, r) => s + r.count, 0);
+  const last = rows.map((r) => r.last).filter(Boolean).sort().pop();
+  $("#t-total").textContent = total;
+  $("#t-count").textContent = rows.length;
+  $("#t-last").textContent = fmt(last);
+
+  const tb = $("#tb");
+  tb.replaceChildren();
+  if (!rows.length) {
+    const tr = el("tr"), td = el("td", "暂无渠道,先添加一个", "empty");
+    td.colSpan = 9; tr.append(td); tb.append(tr); return;
+  }
+  for (const r of rows) {
+    const pct = total ? (r.count / total) * 100 : 0;
+    const tr = el("tr");
+    tr.append(el("td", r.name), el("td", "/" + r.id), el("td", r.target), el("td", r.count, "n"));
+
+    const p = el("td"), bar = el("span", null, "bar");
+    bar.style.width = Math.max(pct * 0.6, 1) + "px";
+    p.append(bar, pct.toFixed(1) + "%");
+    tr.append(p, el("td", fmt(r.first)), el("td", fmt(r.last)), el("td", r.country || "-"));
+
+    const act = el("td", null, "act");
+    const bc = el("button", "复制链接");
+    bc.onclick = async () => {
+      await navigator.clipboard.writeText(location.origin + "/" + r.id);
+      bc.textContent = "已复制"; setTimeout(() => (bc.textContent = "复制链接"), 1200);
+    };
+    const be = el("button", "编辑");
+    be.onclick = () => {
+      $("#f-id").value = r.id; $("#f-name").value = r.name; $("#f-target").value = r.target;
+      $("#f-name").focus();
+    };
+    const br = el("button", "清零");
+    br.onclick = () => act2(`channels/${r.id}/reset`, { method: "POST" }, `清零「${r.name}」的统计?`);
+    const bd = el("button", "删除", "danger");
+    bd.onclick = () => act2(`channels/${r.id}`, { method: "DELETE" }, `删除「${r.name}」及其统计?`);
+    act.append(bc, be, br, bd);
+    tr.append(act);
+    tb.append(tr);
+  }
+}
+
+async function act2(path, opt, msg) {
+  if (msg && !confirm(msg)) return;
+  try { await api(path, opt); await load(); } catch (e) { alert(e.message); }
+}
+
+async function load() {
+  rows = (await api("channels")).channels;
+  render();
+}
+
+async function enter() {
+  try {
+    await load();
+    $("#login").hidden = true; $("#app").hidden = false;
+  } catch (e) { $("#err").textContent = e.message; }
+}
+
+$("#lf").onsubmit = (e) => {
+  e.preventDefault();
+  key = $("#k").value; sessionStorage.setItem("k", key);
+  enter();
+};
+$("#lo").onclick = () => logout();
+$("#rf").onclick = () => load().catch((e) => alert(e.message));
+
+$("#af").onsubmit = async (e) => {
+  e.preventDefault();
+  const id = $("#f-id").value.trim();
+  try {
+    await api("channels", {
+      method: "POST",
+      body: JSON.stringify({ id, name: $("#f-name").value.trim() || id, target: $("#f-target").value.trim() || "/" }),
+    });
+    $("#f-id").value = ""; $("#f-name").value = ""; $("#f-target").value = "/";
+    await load();
+  } catch (err) { alert(err.message); }
+};
+
+if (key) enter(); else $("#login").hidden = false;
+</script>
+</body>
+</html>

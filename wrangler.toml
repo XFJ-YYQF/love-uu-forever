@@ -1,0 +1,11 @@
+name = "uu-tracker"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[[kv_namespaces]]
+binding = "TRACK"
+id = "bce55992a2794a46b504c0d27085de56"
