@@ -127,7 +127,10 @@ export default {
       }
     }
 
-    // 其余交给静态资源(/ 、/admin 等)
+    // 显式映射
+    if (id === "admin") {
+      return env.ASSETS.fetch(new Request(new URL("/admin.html", url), req));
+    }
     return env.ASSETS.fetch(req);
   },
 };
